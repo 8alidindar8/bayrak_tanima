@@ -33,11 +33,32 @@ def renk_imzasi(img):
             (S < 80) & (V > 100), (V <= 60) | ((S < 80) & (V <= 100))]
     return np.sqrt([s.mean() for s in sinif]).astype(np.float32)
 
-# ---------- Deneme ----------
+def bolge_imzasi(img):                      # genel + 3 yatay + 3 dikey bölge = 7 x 8 = 56 sayı
+    p = [img, img[:20], img[20:40], img[40:], img[:, :33], img[:, 33:66], img[:, 66:]]
+    return np.concatenate([renk_imzasi(x) for x in p])
+
+db_imza = [bolge_imzasi(img) for img in resimler]
+
+# ---------- 3) Tanıma (düz bayrak) ----------
+def tani(img):
+    k = bolge_imzasi(cv2.resize(img, (100, 60)))
+    skor = [float(np.clip(1 - np.abs(k - d).mean(), 0, 1)) for d in db_imza]
+    return [(skor[i], i) for i in np.argsort(skor)[::-1]]
+
+def emoji(kod):
+    return "".join(chr(0x1F1E6 + ord(c) - 65) for c in kod) if len(kod) == 2 and kod.isalpha() else "🏳️"
+
+# ---------- 4) Test: parlaklığı ve netliği bozulmuş düz bayraklar ----------
 if __name__ == "__main__":
     print(f"Yüklenen bayrak sayısı: {len(kodlar)}")
-    adlar = ["kırmızı", "turuncu", "sarı", "yeşil", "mavi", "mor", "beyaz", "siyah"]
+    hatali = []
+    for kod, img in zip(kodlar, resimler):
+        bozuk = np.clip(img.astype(np.float32) * 0.8 + 15, 0, 255).astype(np.uint8)
+        bozuk = cv2.GaussianBlur(bozuk, (3, 3), 0)
+        skor, i = tani(bozuk)[0]
+        if kodlar[i] != kod: hatali.append((kod, kodlar[i], skor))
+    print(f"Düz bayrak testi: {len(kodlar) - len(hatali)}/{len(kodlar)} doğru")
+    for gercek, tahmin, skor in hatali:
+        print(f"  ❌ {gercek} -> {tahmin} (%{skor*100:.1f})")
     k = kodlar[0]
-    print(f"\n{ulkeler.get(k, k)} bayrağının renk imzası (karekökü alınmış oranlar):")
-    for ad, d in zip(adlar, renk_imzasi(resimler[0])):
-        print(f"  {ad:8s}: {d:.2f}")
+    print(f"Örnek: {emoji(k)} {ulkeler.get(k, k)}")
