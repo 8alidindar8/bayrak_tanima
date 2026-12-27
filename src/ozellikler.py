@@ -1,6 +1,6 @@
 import cv2
 import numpy as np
-from src.config import HEDEF_BOYUT, DONDUR
+from src.config import HEDEF_BOYUT, DONDUR, LAB_KAYMA_CEZA
 
 
 def duzelt(img, maske=None):
@@ -16,6 +16,7 @@ def duzelt(img, maske=None):
     if len(sutunlar) >= 10:
         return cv2.resize(np.hstack(sutunlar), HEDEF_BOYUT)
     return cv2.resize(img, HEDEF_BOYUT)
+
 
 def egik_duzelt(img, maske):
     """Belirgin şekilde eğik (çapraz) duran dikdörtgen bayrağı döndürüp düzleştirir."""
@@ -36,15 +37,17 @@ def egik_duzelt(img, maske):
     if dik_alan <= 0:
         return None
 
-    # Düz/hafif dalgalı bayraklara (<15°) veya dikdörtgene benzemeyen şekillere dokunma
     aci_sapma = min(abs(aci), abs(90 - abs(aci)))
     if aci_sapma < 15 or (alan / dik_alan) < 0.78:
         return None
 
-    # Köşeler zaten çevresel sıradadır; uzun kenarı her zaman üst kenar (p[0]->p[1]) yap
     p = cv2.boxPoints(rect).astype(np.float32)
     if np.linalg.norm(p[1] - p[0]) < np.linalg.norm(p[2] - p[1]):
         p = np.roll(p, -1, axis=0)
+    if (p[0, 1] + p[1, 1]) > (p[2, 1] + p[3, 1]):   # alt kenar üstteyse 180° çevir
+        p = np.roll(p, 2, axis=0)
+    if p[0, 0] > p[1, 0]:                             # sağdan sola gidiyorsa düzelt
+        p = p[[1, 0, 3, 2]]
 
     tw, th = HEDEF_BOYUT
     hedef = np.array([[0, 0], [tw - 1, 0], [tw - 1, th - 1], [0, th - 1]], dtype=np.float32)
@@ -54,10 +57,11 @@ def egik_duzelt(img, maske):
     duz_maske = cv2.warpPerspective(maske, M, HEDEF_BOYUT, borderValue=0)
     return duzelt(duz_img, duz_maske)
 
+
 def renk_imzasi(img):
-    """HSV tabanlı 8 sınıflı renk dağılımı."""
+    """HSV tabanlı 8 sınıflı doğrusal renk oranları (toplamı 1.0)."""
     H, S, V = [c.astype(int) for c in cv2.split(cv2.cvtColor(img, cv2.COLOR_BGR2HSV))]
-    r = (S >= 80) & (V > 60)
+    r = (S >= 60) & (V > 60)  # açık mavi (Arjantin vb.) beyaza kaçmasın
     sinif = [
         r & ((H <= 7) | (H >= 168)),
         r & (H > 7) & (H <= 18),
@@ -65,21 +69,28 @@ def renk_imzasi(img):
         r & (H > 38) & (H <= 85),
         r & (H > 85) & (H <= 135),
         r & (H > 135) & (H < 168),
-        (S < 80) & (V > 100),
-        (V <= 60) | ((S < 80) & (V <= 100)),
+        (S < 60) & (V > 100),
+        (V <= 60) | ((S < 60) & (V <= 100)),
     ]
-    return np.sqrt([s.mean() for s in sinif]).astype(np.float32)
+    return np.array([s.mean() for s in sinif], dtype=np.float32)
 
 
 def bolge_imzasi(img):
-    """Tüm bayrak + 3 yatay + 3 dikey şeridin renk imzası (56 değer)."""
-    p = [img, img[:20], img[20:40], img[40:], img[:, :33], img[:, 33:66], img[:, 66:]]
+    """Tam bayrak + 3 yatay + 3 dikey + 4 kadran renk oranları (11 x 8 = 88 değer)."""
+    if img.shape[:2] != (HEDEF_BOYUT[1], HEDEF_BOYUT[0]):
+        img = cv2.resize(img, HEDEF_BOYUT)
+    p = [
+        img,
+        img[:20], img[20:40], img[40:],
+        img[:, :33], img[:, 33:66], img[:, 66:],
+        img[:30, :50], img[:30, 50:], img[30:, :50], img[30:, 50:],
+    ]
     return np.concatenate([renk_imzasi(x) for x in p])
 
 
 def baskin_renk(img):
     """Bayrakta en çok bulunan rengin oranı (1 = tek renk)."""
-    return float((renk_imzasi(cv2.resize(img, HEDEF_BOYUT)) ** 2).max())
+    return float(renk_imzasi(cv2.resize(img, HEDEF_BOYUT)).max())
 
 
 def yonler(img):
@@ -93,19 +104,47 @@ def yonler(img):
 
 
 def lab_izgara(img, gx=12, gy=8):
-    """Bayrağı 12x8 Lab ızgarasına indirir. Parlaklık, gölge için yüzdelik uzatmayla düzeltilir."""
+    """Bayrağı 12x8 Lab ızgarasına indirir; ortalamayı çıkararak ışık/ton farkını sıfırlar."""
     lab = cv2.cvtColor(
-        cv2.GaussianBlur(cv2.resize(img, HEDEF_BOYUT), (5, 5), 0),
+        cv2.GaussianBlur(cv2.resize(img, HEDEF_BOYUT), (3, 3), 0),
         cv2.COLOR_BGR2LAB,
     ).astype(np.float32)
-    L = lab[:, :, 0]
-    lo, hi = np.percentile(L, 2), np.percentile(L, 98)
-    if hi - lo > 60:  # tek renkli bayrakta uzatma yapma (gürültüyü büyütür)
-        lab[:, :, 0] = np.clip((L - lo) / (hi - lo), 0, 1) * 255
-    return cv2.resize(lab, (gx, gy), interpolation=cv2.INTER_AREA)
+    izgara = cv2.resize(lab, (gx, gy), interpolation=cv2.INTER_AREA)
+    return izgara - izgara.mean(axis=(0, 1), keepdims=True)
 
 
-def lab_uzaklik(a, b):
-    """Hücre başına renk farkının ortalaması (parlaklık yarı ağırlıklı)."""
-    d = a - b
-    return float(np.sqrt((0.5 * d[:, :, 0]) ** 2 + d[:, :, 1] ** 2 + d[:, :, 2] ** 2).mean())
+def lab_kaymali_uzaklik(a, b, max_kayma=1, kayma_ceza=LAB_KAYMA_CEZA):
+    """Dalgalı/hafif kaymış bayraklar için +-1 hücre kaydırmalı en düşük Lab uzaklığı."""
+    h, w = a.shape[:2]
+    en_iyi = float("inf")
+    for dy in range(-max_kayma, max_kayma + 1):
+        for dx in range(-max_kayma, max_kayma + 1):
+            ay0, ay1 = max(0, dy), h + min(0, dy)
+            ax0, ax1 = max(0, dx), w + min(0, dx)
+            by0, by1 = max(0, -dy), h + min(0, -dy)
+            bx0, bx1 = max(0, -dx), w + min(0, -dx)
+            d = a[ay0:ay1, ax0:ax1] - b[by0:by1, bx0:bx1]
+            uz = float(np.sqrt((0.5 * d[:, :, 0]) ** 2 + d[:, :, 1] ** 2 + d[:, :, 2] ** 2).mean())
+            if dx != 0 or dy != 0:
+                uz += kayma_ceza
+            if uz < en_iyi:
+                en_iyi = uz
+    return en_iyi
+
+def koseleri_sirala(koseler):
+    """4 köşeyi saat yönünde [sol-üst, sağ-üst, sağ-alt, sol-alt] sırasına koyar."""
+    pts = np.array(koseler, dtype=np.float32)
+    merkez = pts.mean(axis=0)
+    acilar = np.arctan2(pts[:, 1] - merkez[1], pts[:, 0] - merkez[0])
+    pts = pts[np.argsort(acilar)]
+    bas = int(np.argmin(pts[:, 0] + pts[:, 1]))
+    return np.roll(pts, -bas, axis=0)
+
+
+def perspektif_kes(sahne, koseler):
+    """4 köşeli (yamuk/eğik) seçimi dik 100x60 dikdörtgene düzleştirir."""
+    pts = koseleri_sirala(koseler)
+    tw, th = HEDEF_BOYUT
+    hedef = np.array([[0, 0], [tw - 1, 0], [tw - 1, th - 1], [0, th - 1]], dtype=np.float32)
+    M = cv2.getPerspectiveTransform(pts, hedef)
+    return cv2.warpPerspective(sahne, M, HEDEF_BOYUT, borderMode=cv2.BORDER_REPLICATE)

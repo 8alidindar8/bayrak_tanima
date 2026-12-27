@@ -75,9 +75,9 @@ def bolgeler_bul(sahne, esik=45, alan_min=0.01):
     except cv2.error:
         return []
     on = np.where((m == cv2.GC_FGD) | (m == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
-    on = cv2.morphologyEx(on, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
-    on = cv2.morphologyEx(on, cv2.MORPH_OPEN, np.ones((15, 15), np.uint8))
-    on = cv2.morphologyEx(on, cv2.MORPH_CLOSE, np.ones((25, 25), np.uint8))
+    on = cv2.morphologyEx(on, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    on = cv2.morphologyEx(on, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    on = cv2.morphologyEx(on, cv2.MORPH_CLOSE, np.ones((11, 11), np.uint8))
     kont, _ = cv2.findContours(on, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     sonuc = []
     for kn in kont:
