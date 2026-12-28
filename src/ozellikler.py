@@ -17,9 +17,23 @@ def duzelt(img, maske=None):
         return cv2.resize(np.hstack(sutunlar), HEDEF_BOYUT)
     return cv2.resize(img, HEDEF_BOYUT)
 
+def _dort_kose_bul(kontur):
+    """Konturdan 4 köşeli bir dış dörtgen çıkarabiliyorsa döndürür, yoksa None."""
+    zarf = cv2.convexHull(kontur)
+    cevre = cv2.arcLength(zarf, True)
+    alan = cv2.contourArea(zarf)
+    if cevre <= 0 or alan <= 0:
+        return None
+    for oran in (0.02, 0.03, 0.04, 0.06, 0.08):
+        yaklasik = cv2.approxPolyDP(zarf, oran * cevre, True)
+        if len(yaklasik) == 4 and cv2.isContourConvex(yaklasik):
+            if cv2.contourArea(yaklasik) / alan >= 0.80:
+                return yaklasik.reshape(4, 2).astype(np.float32)
+    return None
+
 
 def egik_duzelt(img, maske):
-    """Belirgin şekilde eğik (çapraz) duran dikdörtgen bayrağı döndürüp düzleştirir."""
+    """Eğik/paralelkenar duran bayrağı 4 köşesinden (bulunamazsa kutusundan) düzleştirir."""
     if maske is None:
         return None
     kont, _ = cv2.findContours(maske, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -38,24 +52,69 @@ def egik_duzelt(img, maske):
         return None
 
     aci_sapma = min(abs(aci), abs(90 - abs(aci)))
-    if aci_sapma < 15 or (alan / dik_alan) < 0.78:
+    if aci_sapma < 15:
         return None
 
-    p = cv2.boxPoints(rect).astype(np.float32)
-    if np.linalg.norm(p[1] - p[0]) < np.linalg.norm(p[2] - p[1]):
-        p = np.roll(p, -1, axis=0)
-    if (p[0, 1] + p[1, 1]) > (p[2, 1] + p[3, 1]):   # alt kenar üstteyse 180° çevir
-        p = np.roll(p, 2, axis=0)
-    if p[0, 0] > p[1, 0]:                             # sağdan sola gidiyorsa düzelt
-        p = p[[1, 0, 3, 2]]
+    pts = _dort_kose_bul(en_buyuk)
+    if pts is not None:
+        pts = koseleri_sirala(pts)
+    else:
+        if (alan / dik_alan) < 0.78:
+            return None
+        p = cv2.boxPoints(rect).astype(np.float32)
+        if np.linalg.norm(p[1] - p[0]) < np.linalg.norm(p[2] - p[1]):
+            p = np.roll(p, -1, axis=0)
+        if (p[0, 1] + p[1, 1]) > (p[2, 1] + p[3, 1]):
+            p = np.roll(p, 2, axis=0)
+        if p[0, 0] > p[1, 0]:
+            p = p[[1, 0, 3, 2]]
+        pts = p
 
     tw, th = HEDEF_BOYUT
     hedef = np.array([[0, 0], [tw - 1, 0], [tw - 1, th - 1], [0, th - 1]], dtype=np.float32)
-    M = cv2.getPerspectiveTransform(p, hedef)
-
+    M = cv2.getPerspectiveTransform(pts, hedef)
     duz_img = cv2.warpPerspective(img, M, HEDEF_BOYUT, borderMode=cv2.BORDER_REPLICATE)
     duz_maske = cv2.warpPerspective(maske, M, HEDEF_BOYUT, borderValue=0)
     return duzelt(duz_img, duz_maske)
+
+# def egik_duzelt(img, maske):
+#     """Belirgin şekilde eğik (çapraz) duran dikdörtgen bayrağı döndürüp düzleştirir."""
+#     if maske is None:
+#         return None
+#     kont, _ = cv2.findContours(maske, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+#     if not kont:
+#         return None
+#     en_buyuk = max(kont, key=cv2.contourArea)
+#     alan = cv2.contourArea(en_buyuk)
+#     h, w = maske.shape
+#     if alan < 0.2 * h * w:
+#         return None
+
+#     rect = cv2.minAreaRect(en_buyuk)
+#     (_, _), (rw, rh), aci = rect
+#     dik_alan = rw * rh
+#     if dik_alan <= 0:
+#         return None
+
+#     aci_sapma = min(abs(aci), abs(90 - abs(aci)))
+#     if aci_sapma < 15 or (alan / dik_alan) < 0.78:
+#         return None
+
+#     p = cv2.boxPoints(rect).astype(np.float32)
+#     if np.linalg.norm(p[1] - p[0]) < np.linalg.norm(p[2] - p[1]):
+#         p = np.roll(p, -1, axis=0)
+#     if (p[0, 1] + p[1, 1]) > (p[2, 1] + p[3, 1]):   # alt kenar üstteyse 180° çevir
+#         p = np.roll(p, 2, axis=0)
+#     if p[0, 0] > p[1, 0]:                             # sağdan sola gidiyorsa düzelt
+#         p = p[[1, 0, 3, 2]]
+
+#     tw, th = HEDEF_BOYUT
+#     hedef = np.array([[0, 0], [tw - 1, 0], [tw - 1, th - 1], [0, th - 1]], dtype=np.float32)
+#     M = cv2.getPerspectiveTransform(p, hedef)
+
+#     duz_img = cv2.warpPerspective(img, M, HEDEF_BOYUT, borderMode=cv2.BORDER_REPLICATE)
+#     duz_maske = cv2.warpPerspective(maske, M, HEDEF_BOYUT, borderValue=0)
+#     return duzelt(duz_img, duz_maske)
 
 
 def renk_imzasi(img):

@@ -4,6 +4,8 @@ import numpy as np
 from src.config import PROJE_KOK, BAYRAK_KLASORU, HEDEF_BOYUT
 from src.ozellikler import bolge_imzasi, lab_izgara
 from PIL import Image, ImageOps, UnidentifiedImageError
+from src.ulkeler import ulkeler
+
 
 
 def hazirla(yol):
@@ -30,7 +32,7 @@ def veritabani_yukle(klasor=BAYRAK_KLASORU):
     kodlar, resimler = [], []
     for dosya in sorted(os.listdir(klasor)):
         kod = dosya[:-4].upper()
-        if dosya.lower().endswith(".png") and len(kod) == 2 and kod.isalpha():
+        if dosya.lower().endswith(".png") and len(kod) == 2 and kod.isalpha() and kod in ulkeler:
             r = hazirla(os.path.join(klasor, dosya))
             if r is not None:
                 kodlar.append(kod)
