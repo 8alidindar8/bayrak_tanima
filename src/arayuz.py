@@ -2,12 +2,13 @@ import os
 import tkinter as tk
 from tkinter import filedialog
 import cv2
+import numpy as np
 import matplotlib.pyplot as plt
-from matplotlib.widgets import Button, RectangleSelector
+from matplotlib.widgets import Button
 from src.config import PROJE_KOK, YONLER, RENKLER, TEKLI_GUVEN_ESIK, ADAY_FARK_ESIK
 from src.ulkeler import ulkeler
 from src.veritabani import sahne_oku
-from src.tanima import tani_sahne, coklu_tani, elle_tani
+from src.tanima import tani ,tani_sahne, coklu_tani, elle_dortgen_tani
 
 BEKLEYEN = {}
 
@@ -42,20 +43,80 @@ def dosya_sec(baslangic_klasor=PROJE_KOK):
     return yol
 
 
-def elle_sec(sahne):
-    """Kullanıcı fare ile bayrakların etrafına kutu çizer. ENTER: onayla, ESC: bitir."""
-    buyuk = cv2.resize(sahne, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
-    kutular = cv2.selectROIs(
-        "Bayragi sec (her secimden sonra ENTER, bitirmek icin ESC)",
-        buyuk,
-        showCrosshair=False,
-    )
-    cv2.destroyAllWindows()
-    return [tuple(int(v // 2) for v in k) for k in kutular if k[2] > 10 and k[3] > 10]
+
+class DortgenSecici:
+    """Matplotlib ekseninde 4 köşesi ayrı ayrı sürüklenebilen dörtgen."""
+    def __init__(self, ax, img_w, img_h, esik_px=18):
+        self.ax = ax
+        self.canvas = ax.figure.canvas
+        self.w, self.h = img_w, img_h
+        self.esik_px = esik_px
+        self.secili = None
+        self.degisti = False
+        self.koseler = self._baslangic_koseleri()
+
+        kapali = np.vstack([self.koseler, self.koseler[0]])
+        (self.cizgi,) = ax.plot(kapali[:, 0], kapali[:, 1], "-", color="lime", lw=2)
+        (self.noktalar,) = ax.plot(
+            self.koseler[:, 0], self.koseler[:, 1], "o",
+            color="yellow", markeredgecolor="black", markersize=9,
+        )
+        self.cid_bas = self.canvas.mpl_connect("button_press_event", self._basildi)
+        self.cid_hareket = self.canvas.mpl_connect("motion_notify_event", self._hareket)
+        self.cid_birak = self.canvas.mpl_connect("button_release_event", self._birakildi)
+        self.canvas.draw_idle()
+
+    def _baslangic_koseleri(self):
+        x0, x1 = self.w * 0.25, self.w * 0.75
+        y0, y1 = self.h * 0.25, self.h * 0.75
+        return np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], dtype=np.float32)
+
+    def _guncelle(self):
+        kapali = np.vstack([self.koseler, self.koseler[0]])
+        self.cizgi.set_data(kapali[:, 0], kapali[:, 1])
+        self.noktalar.set_data(self.koseler[:, 0], self.koseler[:, 1])
+        self.canvas.draw_idle()
+
+    def sifirla(self):
+        self.koseler = self._baslangic_koseleri()
+        self.degisti = False
+        self.secili = None
+        self._guncelle()
+
+    def _basildi(self, event):
+        if event.inaxes != self.ax or event.button != 1:
+            return
+        if getattr(self.canvas.toolbar, "mode", ""):
+            return
+        ekran_pts = self.ax.transData.transform(self.koseler)
+        uzaklik = np.hypot(ekran_pts[:, 0] - event.x, ekran_pts[:, 1] - event.y)
+        i = int(np.argmin(uzaklik))
+        if uzaklik[i] <= self.esik_px:
+            self.secili = i
+
+    def _hareket(self, event):
+        if self.secili is None or event.inaxes != self.ax or event.xdata is None:
+            return
+        x = float(np.clip(event.xdata, 0, self.w - 1))
+        y = float(np.clip(event.ydata, 0, self.h - 1))
+        self.koseler[self.secili] = [x, y]
+        self.degisti = True
+        self._guncelle()
+
+    def _birakildi(self, event):
+        self.secili = None
+
+    def kaldir(self):
+        self.canvas.mpl_disconnect(self.cid_bas)
+        self.canvas.mpl_disconnect(self.cid_hareket)
+        self.canvas.mpl_disconnect(self.cid_birak)
+        self.cizgi.remove()
+        self.noktalar.remove()
+        self.canvas.draw_idle()
 
 
-def elle_arac(fig, ax_img, elle_aktif=True):
-    """Pencerenin altına Elle seç / Ekle / Tanı ve Resim seç düğmelerini koyar."""
+def elle_arac(fig, ax_img, img_w, img_h, elle_aktif=True, sahne=None, im_obj=None):
+    """Pencerenin altına 4 köşeli Elle seç / Ekle / Tanı ve Resim seç düğmelerini koyar."""
     referanslar = []
 
     def yeni_resim(_):
@@ -63,44 +124,52 @@ def elle_arac(fig, ax_img, elle_aktif=True):
         plt.close(fig)
 
     if elle_aktif:
-        durum = {"liste": [], "son": None}
-
-        def kutu_al(ec, er):
-            x0, y0, x1, y1 = ec.xdata, ec.ydata, er.xdata, er.ydata
-            if None in (x0, y0, x1, y1):
-                return
-            durum["son"] = (int(min(x0, x1)), int(min(y0, y1)), int(abs(x1 - x0)), int(abs(y1 - y0)))
-
-        rs = RectangleSelector(ax_img, kutu_al, useblit=True, button=[1], interactive=True, minspanx=10, minspany=10)
-        rs.set_active(False)
+        durum = {"liste": [], "secici": None}
 
         def ac(_):
-            rs.set_active(True)
-            print("Sol görüntüde bayrağın etrafına kutu çiz. Birden fazla bayrak varsa her kutudan sonra 'Ekle'ye bas. Bitince 'Tanı'.")
+            if durum["secici"] is not None:
+                return
+            if im_obj is not None and sahne is not None:
+                im_obj.set_data(cv2.cvtColor(sahne, cv2.COLOR_BGR2RGB))
+            durum["secici"] = DortgenSecici(ax_img, img_w, img_h)
+            print("Sarı 4 köşeyi bayrağın köşelerine sürükle. Başka bayrak varsa 'Ekle'ye bas, bitince 'Tanı'.")
 
-        def kutu_ekle(_):
-            k = durum["son"]
-            if k and k[2] > 10 and k[3] > 10:
-                durum["liste"].append(k)
-                durum["son"] = None
-                print(f"{len(durum['liste'])} kutu eklendi.")
+        def kose_ekle(_):
+            secici = durum["secici"]
+            if secici is None:
+                print("Önce 'Elle seç' düğmesine bas.")
+                return
+            k = secici.koseler.copy()
+            durum["liste"].append(k)
+            kapali = np.vstack([k, k[0]])
+            ax_img.plot(kapali[:, 0], kapali[:, 1], "--", color="orange", lw=1.8)
+            mx, my = k.mean(axis=0)
+            ax_img.text(
+                mx, my, str(len(durum["liste"])),
+                color="white", fontsize=10, fontweight="bold", ha="center", va="center",
+                bbox=dict(boxstyle="circle,pad=0.2", fc="orange", ec="black", lw=0.8),
+            )
+            print(f"{len(durum['liste'])} bayrak eklendi.")
+            secici.sifirla()
 
         def bitir(_):
-            kutu_ekle(None)
+            secici = durum["secici"]
+            if secici is not None and (secici.degisti or not durum["liste"]):
+                durum["liste"].append(secici.koseler.copy())
             if not durum["liste"]:
-                print("Önce bir kutu çiz.")
+                print("Önce 'Elle seç' düğmesine basıp köşeleri bayrağa oturt.")
                 return
             BEKLEYEN["aksiyon"] = "elle_tani"
-            BEKLEYEN["kutular"] = list(durum["liste"])
+            BEKLEYEN["koseler"] = list(durum["liste"])
             plt.close(fig)
 
         b1 = Button(fig.add_axes([0.01, 0.01, 0.10, 0.05]), "Elle seç")
         b2 = Button(fig.add_axes([0.12, 0.01, 0.10, 0.05]), "Ekle")
         b3 = Button(fig.add_axes([0.23, 0.01, 0.10, 0.05]), "Tanı")
         b1.on_clicked(ac)
-        b2.on_clicked(kutu_ekle)
+        b2.on_clicked(kose_ekle)
         b3.on_clicked(bitir)
-        referanslar.extend([rs, b1, b2, b3])
+        referanslar.extend([b1, b2, b3])
         x_resim = 0.36
     else:
         x_resim = 0.01
@@ -135,7 +204,7 @@ def coklu_goster(sahne, bayraklar, db, dugme=True):
     fig = plt.figure(figsize=(max(9, 4 + 3 * max_sutun), 2.6 * n + 0.6))
     gs = fig.add_gridspec(n, 1 + max_sutun, width_ratios=[2.2] + [1] * max_sutun)
     a0 = fig.add_subplot(gs[:, 0])
-    a0.imshow(cv2.cvtColor(cikti, cv2.COLOR_BGR2RGB))
+    im0 = a0.imshow(cv2.cvtColor(cikti, cv2.COLOR_BGR2RGB))
     a0.set_title("Bulunan bayraklar")
     a0.axis("off")
 
@@ -146,34 +215,35 @@ def coklu_goster(sahne, bayraklar, db, dugme=True):
             a.set_title(
                 ulkeler.get(kodlar[i], kodlar[i]) + ("" if yn == 0 else f"\n{YONLER[yn]}"),
                 fontsize=9,
-                fontweight="bold" if c == 0 else "normal",
             )
             a.axis("off")
 
     plt.tight_layout()
     fig.subplots_adjust(bottom=0.09)
-    elle_arac(fig, a0, elle_aktif=dugme)
+    h_s, w_s = sahne.shape[:2]
+    elle_arac(fig, a0, w_s, h_s, elle_aktif=dugme, sahne=sahne, im_obj=im0)
     plt.show()
 
 
-def goster(dosya_adi, db, elle=False, debug=False):
+def goster(dosya_adi, db, debug=False):
     kodlar, resimler = db["kodlar"], db["resimler"]
     sahne = sahne_oku(dosya_adi)
 
-    if elle:
-        kutular = elle_sec(sahne)
-        if not kutular:
-            print("Hiç bölge seçilmedi.")
-            return sahne
-        coklu_goster(sahne, [elle_tani(sahne, k, db) for k in kutular], db, dugme=False)
-        return sahne
-
+    tam_sira = tani(sahne, db)
+    tam_skor = tam_sira[0][0]
     bayraklar = coklu_tani(sahne, db, debug=debug)
-    if len(bayraklar) >= 2:
-        coklu_goster(sahne, bayraklar, db)
-        return sahne
+    ort_coklu = sum(b[0][0][0] for b in bayraklar) / len(bayraklar) if bayraklar else 0.0
 
-    sira, maske, (x, y, w, h) = tani_sahne(sahne, db)
+    if debug:
+        print(f"Tam resim: {kodlar[tam_sira[0][1]]} skor={tam_skor:.3f} | Çoklu adet={len(bayraklar)} ort={ort_coklu:.3f}")
+
+    if len(bayraklar) >= 2:
+        # Tüm resim zaten yüksek skorla tek bir bayrağa uyuyorsa iç parçalarına bölme
+        if not (tam_skor >= 0.75 and tam_skor > ort_coklu):
+            coklu_goster(sahne, bayraklar, db)
+            return sahne
+
+    sira, maske, (x, y, w, h) = tani_sahne(sahne, db, debug=debug, tam_sira=tam_sira)
     adaylar = adaylari_sec(sira)
     guvenilir = sira[0][0] >= TEKLI_GUVEN_ESIK
 
@@ -190,7 +260,7 @@ def goster(dosya_adi, db, elle=False, debug=False):
     fig, ax = plt.subplots(1, 2 + len(adaylar), figsize=(4 * (2 + len(adaylar)), 3.4))
     ax[0].imshow(maske, cmap="gray", vmin=0, vmax=255)
     ax[0].set_title("Maske")
-    ax[1].imshow(cv2.cvtColor(cikti, cv2.COLOR_BGR2RGB))
+    im1 = ax[1].imshow(cv2.cvtColor(cikti, cv2.COLOR_BGR2RGB))
     ax[1].set_title("Bulunan bölge")
     for a, (s, i, yn) in zip(ax[2:], adaylar):
         a.imshow(cv2.cvtColor(resimler[i], cv2.COLOR_BGR2RGB))
@@ -199,7 +269,8 @@ def goster(dosya_adi, db, elle=False, debug=False):
         a.axis("off")
     plt.tight_layout()
     fig.subplots_adjust(bottom=0.12)
-    elle_arac(fig, ax[1], elle_aktif=True)
+    h_s, w_s = sahne.shape[:2]
+    elle_arac(fig, ax[1], w_s, h_s, elle_aktif=True, sahne=sahne, im_obj=im1)
     plt.show()
     return sahne
 
@@ -224,7 +295,7 @@ def baslat(db, baslangic=None, debug=False):
         )
 
         BEKLEYEN.clear()
-        print(f"\n=== Görsel: {os.path.basename(dosya_yolu)} ===")
+        print(f"\n=== Görsel: {dosya_yolu} ===")
         try:
             sahne = goster(dosya_yolu, db, debug=debug)
         except FileNotFoundError as hata:
@@ -235,9 +306,14 @@ def baslat(db, baslangic=None, debug=False):
         while True:
             aksiyon = BEKLEYEN.pop("aksiyon", None)
             if aksiyon == "elle_tani":
-                kutular = BEKLEYEN.pop("kutular", [])
-                if kutular:
-                    coklu_goster(sahne, [elle_tani(sahne, k, db) for k in kutular], db, dugme=False)
+                koseler_listesi = BEKLEYEN.pop("koseler", [])
+                if koseler_listesi:
+                    coklu_goster(
+                        sahne,
+                        [elle_dortgen_tani(sahne, k, db, debug=debug) for k in koseler_listesi],
+                        db,
+                        dugme=False,
+                    )
                 continue
             elif aksiyon == "resim_sec":
                 yeni = dosya_sec(son_klasor)

@@ -1,19 +1,18 @@
-# Bayrak Tanıma
+# Ülke Bayrağı Tanıma Sistemi (OpenCV)
 
-Bir bayrak fotoğrafına bakıp hangi ülkeye ait olduğunu bulan ve eşleşen ülke kodundan bayrak emojisini üreten görüntü işleme projesi. Yapay zekâ modeli veya eğitim süreci kullanmaz; yalnızca OpenCV, NumPy ve Matplotlib ile klasik görüntü işleme yöntemleriyle çalışır.
+Yapay zekâ modeli veya eğitim süreci gerektirmeden klasik görüntü işleme yöntemleriyle (GrabCut bölütleme, HSV renk imzası ve şablon eşleştirme) çalışan, çevrimdışı bir ülke bayrağı tanıma uygulaması. 197 ülke bayrağından oluşan referans veritabanıyla düz, dalgalı, döndürülmüş ve çoklu bayrak görsellerini tanıyıp terminal çıktısında ilgili bayrak emojisini üretir; karmaşık arka planlı sahnelerde ise **Elle seç** aracıyla 4 köşeli kullanıcı destekli doğrulama sağlar.
 
-## Özellikler
+# Özellikler
 
-- **Klasik görüntü işleme:** GrabCut bölütleme, arka plan uzaklık modeli, perspektif/dalga düzleştirme, HSV renk imzası ve Lab renk ızgarası ile çalışır.
-- **8 yönlü tanıma:** Normal, `90°`, `180°`, `270°` döndürülmüş ve bunların aynalı hâlleri otomatik olarak test edilir.
-- **Eğik ve dalgalı bayrak desteği:** Belirgin şekilde çapraz duran (`15°` üzeri) bayraklar `minAreaRect` ve perspektif dönüşümü ile düzleştirilir; ardından sütun bazlı dalga düzeltmesi uygulanır.
-- **Çoklu bayrak tespiti:** Aynı görselde birden fazla bayrak bulunduğunda parçalar ayrıştırılır, yakın parçalar birleştirilir, beyaz şeridi arka plana karışan kutular uzatılır ve dairesel motifler (ör. Japonya) için çevresel aday kutular üretilir.
-- **Akıllı aday gösterimi:** Güven skoru yüksek (`>= 0.90`) ve birinci aday açık ara öndeyse yalnızca tek bayrak gösterilir; skorlar birbirine yakınsa (ör. Rusya, Slovenya, Slovakya) veya güven düşükse en fazla 3 aday listelenir. Sağdaki aday başlıklarında numara yer almaz; sol görseldeki renkli bayrak numaraları korunur.
-- **Uygulama içi görsel seçme:** `tkinter` dosya penceresi ve **Resim seç** düğmesi ile programı kapatıp açmadan yeni görseller denenebilir. Referans veritabanı yalnızca açılışta bir kez yüklenir.
-- **Elle bölge seçimi:** Otomatik tespitin yetersiz kaldığı sahnelerde **Elle seç**, **Ekle** ve **Tanı** düğmeleriyle fare üzerinden bayrak kutulanıp tanınabilir.
-- **Otomatik bayrak emojisi:** Eşleşen 2 harfli ülke kodundan Unicode bayrak emojisi dinamik olarak üretilir (`bayraklar/` klasöründen emoji görseli okunmaz).
+- **Çevrimdışı ve hafif:** Derin öğrenme modeli veya internet bağlantısı gerektirmez; OpenCV, NumPy ve Matplotlib ile çalışır.
+- **Tekli ve çoklu tanıma:** Bir fotoğraftaki tek bayrağı ya da birden fazla bayrağı otomatik olarak bulup etiketler.
+- **Yön dayanıklılığı:** Düz, 90°/180°/270° döndürülmüş ve aynalı bayrakları eşleştirir.
+- **Yakın aday gösterimi:** Renk ve şerit düzeni birbirine çok benzeyen bayraklarda (ör. Romanya/Çad, Monako/Endonezya/Polonya, Nikaragua/Honduras/El Salvador) ilk 3 olası adayı skorlarıyla birlikte listeler.
+- **Elle Seç (4 köşeli manuel seçim):** Otomatik maskelemenin bulut, direk, deniz veya uzak perspektif yüzünden zorlandığı sahnelerde bayrağın 4 köşesini sürükleyerek yeniden tanıma yapar.
 
-## Proje Mimarisi ve Klasör Yapısı
+
+
+# Proje Mimarisi ve Klasör Yapısı
 
 ```text
 bayrak_tanima/
@@ -40,16 +39,16 @@ bayrak_tanima/
 
 ## Nasıl Çalışır?
 
-1. **Veritabanı hazırlama (`src/veritabani.py`):** `bayraklar/` klasöründeki 2 harfli PNG dosyaları okunur, şeffaf alanlar beyaz zeminle birleştirilip `100×60` boyutuna getirilir ve ön hesaplanmış renk/Lab özellikleri belleğe alınır.
+1. **Veritabanı hazırlama (`src/veritabani.py`):** `bayraklar/` klasöründeki 2 harfli PNG dosyaları okunur, şeffaf alanlar beyaz zeminle birleştirilip `100×60` boyutuna getirilir ve ön hesaplanmış renk imzaları belleğe alınır. Test görselleri Pillow ile EXIF yönü düzeltilerek okunur ve genişliği `500 px` yapılır.
 2. **Bölütleme (`src/bolutleme.py`):**
    - Tekli modda (`bolge_bul`) GrabCut ve `convexHull` kullanılarak en büyük bayrak bölgesi çıkarılır.
    - Çoklu modda (`bolgeler_bul`) kenarlardan tahmin edilen arka plan uzaklığı (polinom yüzey + `k-means`) ve GrabCut ile aday parçalar bulunur.
    - Eğik bayrakların sivri köşelerini korumak için morfolojik açma çekirdeği `(9, 9)` olarak kullanılır.
 3. **Düzleştirme (`src/ozellikler.py`):** Belirgin eğik bayraklar `egik_duzelt` ile dikleştirilir, ardından `duzelt` sütun bazlı dalga düzleştirmesi yapar.
 4. **Tanıma ve sıralama (`src/tanima.py`):**
-   - Bayrağın tamamı ile 3 yatay ve 3 dikey şeritten (7 bölge × 8 HSV renk sınıfı) **56 boyutlu renk imzası** çıkarılır.
-   - 8 yön taranarak en iyi `12` aday seçilir.
-   - Bu ilk `12` aday, gölgeye dayanıklı `12×8` Lab ızgara uzaklığı ile yeniden sıralanır.
+   - Bayrağın tamamı, 3 yatay, 3 dikey ve 4 kadran bölgesinden (**11 bölge × 8 HSV renk sınıfı = 88 değer**) renk imzası çıkarılır.
+   - En/boy oranına göre uygun yönler taranır ve doğrusal renk kesişimiyle en iyi `30` aday seçilir.
+   - Bu ilk `30` aday, **%50 renk kesişimi + %50 örtüşme skoru** (`cv2.matchTemplate`, `TM_CCORR_NORMED`, `±6 px` kayma toleransı) ile yeniden sıralanır; eşitlik durumunda aynalı yönlere küçük bir pay (`0.015`) uygulanır.
 5. **Çıktı (`src/arayuz.py`):** Eşleşen ülke kodu `src/ulkeler.py` üzerinden Türkçe ada dönüştürülür, `emoji()` ile Unicode bayrak emojisi üretilir ve sonuçlar hem terminalde hem Matplotlib penceresinde gösterilir.
 
 ## Kurulum
@@ -64,55 +63,72 @@ cd bayrak_tanima
 Gerekli paketleri yükleyin:
 
 ```bash
-pip install opencv-python numpy matplotlib
+pip install opencv-python numpy matplotlib pillow
 ```
 
 ## Kullanım
 
-Ana klasörde (`bayrak_tanima`) terminali açıp programı başlatın:
+VS Code'da `main.py` dosyasını açıp sağ üstteki **Çalıştır (▷)** düğmesine basın veya proje klasöründe (`bayrak_tanima`) terminali açıp şu komutu çalıştırın:
 
 ```bash
 python main.py
 ```
 
-- **Görsel seçme:** Açılışta dosya seçme penceresi gelir. Sonuç ekranındaki **Resim seç** düğmesiyle uygulamayı kapatmadan başka görselleri test edebilirsiniz.
-- **Elle seçim:** Otomatik tespitin yetersiz kaldığı sahnelerde **Elle seç** düğmesine basın, fareyle bayrağın etrafına kutu çizin (birden fazla bayrak varsa her kutudan sonra **Ekle**'ye basın) ve **Tanı**'ya tıklayın.
-- **Sabit görselle açma:** İsterseniz `main.py` içinde başlangıç görselini doğrudan verebilirsiniz:
+- **Görsel seçme:** Açılışta dosya seçme penceresi gelir (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`). Sonuç ekranındaki **Resim seç** düğmesiyle programı kapatmadan başka görselleri test edebilirsiniz. Pencereyi **X** ile kapattığınızda program sonlanır.
+- **Elle seçim:** Otomatik tespitin yetersiz kaldığı veya perspektif/eğik duran sahnelerde **Elle seç** düğmesine basın. Ekranda beliren dörtgenin 4 sarı köşesini ayrı ayrı bayrağın köşelerine sürükleyin. Birden fazla bayrak varsa her seçimden sonra **Ekle**'ye basın, bitince **Tanı**'ya tıklayın.
+- **Sabit görselle açma:** İsterseniz `main.py` içindeki `baslat(db)` satırını aşağıdaki gibi değiştirerek programı doğrudan belirli bir görselle açabilir veya terminalde aday skorlarını görmek için `debug=True` verebilirsiniz:
   ```python
-  baslat(db, baslangic="test_duz/turkiye.png", debug=True)
+  baslat(db, baslangic="gorsel.png", debug=True)
   ```
-- Terminali sade tutmak için `main.py` içinde `debug=False` kullanabilirsiniz.
+- Varsayılan `baslat(db)` kullanımında `debug=False` aktiftir ve terminal sade kalır.
 
 ## Önemli Ayarlar (`src/config.py`)
 
 | Parametre | Varsayılan | Açıklama |
 | :--- | :---: | :--- |
 | `HEDEF_BOYUT` | `(100, 60)` | Karşılaştırma öncesi standart bayrak boyutu |
-| `LAB_OLCEK` | `100.0` | Bu uzaklık değerinde Lab skoru `0` olur |
-| `LAB_AGIRLIK` | `0.10` | Lab ızgarasının birleşik skora katkı oranı |
-| `ADAY_SAYISI_K` | `12` | Lab ile yeniden sıralanan en iyi renk imzası adayı sayısı |
-| `COKLU_ESIK` | `0.86` | Çoklu sahnede bir kutunun bayrak sayılması için alt skor eşiği |
-| `TEKLI_GUVEN_ESIK` | `0.90` | Güvenilir eşleşme kabul edilen minimum skor |
-| `ADAY_FARK_ESIK` | `0.03` | Liderle fark bu değerin altındaysa adaylar birlikte gösterilir |
+| `ADAY_SAYISI_K` | `30` | Renk kesişimiyle seçilip örtüşme skoruyla yeniden sıralanan aday sayısı |
+| `COKLU_ESIK` | `0.72` | Çoklu sahnede bir kutunun bayrak sayılması için alt skor eşiği |
+| `TEKLI_GUVEN_ESIK` | `0.85` | Güvenilir eşleşme kabul edilen minimum skor |
+| `ADAY_FARK_ESIK` | `0.05` | Liderle fark bu değerin altındaysa adaylar birlikte gösterilir |
 
 ## Örnek Sonuçlar
 
-**Başarılı**
+### Başarılı
 ![Başarılı örnek](ekran/basarili.png)
 
-**Başarısız**
+### Başarısız
 ![Başarısız örnek](ekran/basarisiz.png)
+
+### Elle Seç ile Kurtarma Akışı (Başarılı / Başarısız)
+
+Otomatik maskelemenin karmaşık arka plan, bulut veya uzak bayraklar yüzünden zorlandığı durumlarda **Elle Seç** aracı devreye girer:
+1. **Otomatik deneme (Başarısız / Eksik):** Sahnedeki bayrak yanlış kutulanır veya eksik kalır (ör. bulutun maskeye yapıştığı tekli dalgalı sahneler ya da deniz/dağ arka planlı çoklu sahneler).
+
+![Otomatik deneme sonucu](ekran/ellesec1.png)
+
+2. **Manuel seçim (`Elle seç`):** Sarı 4 köşe bayrağın gerçek sınırlarına sürüklenir; birden fazla bayrak varsa her biri için **Ekle** düğmesine basılır.
+
+![Manuel 4 köşe seçimi](ekran/ellesec3.png)
+
+3. **Yeniden tanıma (`Tanı`):** Seçilen bölgeler perspektif olarak düzeltilip ayrı ayrı eşleştirilir ve doğru adaylar listelenir.
+
+![Manuel seçim sonrası tanıma sonucu](ekran/ellesec2.png)
+
 
 ## Sonuçlar ve Sınırlamalar
 
-- Karmaşık arka planlar, yoğun gölge, filigranlar, bayrak direkleri veya arka plana çok yakın bayrak renkleri (ör. beyaz bayrak ve bulutlu gökyüzü, mavi gökyüzü önünde asılı bayraklar) `GrabCut` maskesini etkileyebilir; bu sahnelerde **Elle seç** aracı kullanılabilir.
-- Renk dağılımı ve şerit dizilimi çok benzer bayraklarda (ör. Rusya, Slovenya, Slovakya) birden fazla yakın adayın birlikte listelenmesi beklenen davranıştır.
-- Dalgalı veya ters taraftan çekilmiş bayraklarda eşleşmenin `aynalı` olarak görünmesi, bayrağın arka yüzünün görülmesinden kaynaklanır.
-- Küçük armalı veya ince detaylı bayraklar `100×60` boyutuna indirildiğinde ayırt edici ayrıntılar zayıflayabilir.
+Hazırlanan düz, dalgalı ve ters döndürülmüş bayrak görselleriyle yapılan denemelerde düz bayraklar ilk sırada doğru eşleşmiş; dalgalı sahnelerde ise doğru ülke genel olarak ilk sırada veya yakın adaylar arasında listelenmiştir. Çoklu sahnelerde küçük arka plan parçaları göreli alan filtresiyle elenir.
+
+- Karmaşık arka planlar, yoğun gölge, filigranlar, bayrak direkleri veya arka plana yakın renkler (ör. beyaz bayrak ve bulutlu gökyüzü) `GrabCut` maskesini etkileyebilir. Çoklu sahnede küçük bulut veya leke artıkları göreli alan filtresiyle (`%15`) elenir; yine de doğru bölütlenemeyen sahnelerde 4 köşeli **Elle seç** / **Ekle** / **Tanı** aracı kullanılabilir.
+- Renk dağılımı ve şerit dizilimi çok benzer bayraklarda (ör. Çad / Romanya, Monako / Polonya / Endonezya, Rusya / Slovenya / Slovakya, Hollanda / Lüksemburg / Paraguay) `ADAY_FARK_ESIK = 0.05` kuralı gereği yakın adayların birlikte listelenmesi beklenen davranıştır.
+- Dalgalı veya arka yüzünden çekilmiş bayraklarda eşleşmenin `aynalı` görünmesi normaldir. `180°` dönme simetrisine sahip bayraklarda (ör. İngiltere, Kuzey Makedonya, Tayland) küçük piksel ve bölme farkları nedeniyle `(180° döndürülmüş)` etiketi çıkabilir.
+- Küçük armalı veya ince detaylı bayraklar önce `500 px` genişliğe, ardından `100×60` boyutuna indirilip yumuşatıldığında ayırt edici ayrıntılar zayıflayabilir (ör. El Salvador / Nikaragua / Honduras, Macaristan / İran, Haiti).
 
 ## İyileştirme Fikirleri
 
-- Renkleri birbirine çok benzeyen bayraklar için şerit yönü, haç/arma geometrisi veya kenar yoğunluğu gibi yapısal özellikleri skora dahil etmek.
-- Filigran, direk ve karmaşık arka planlarda segmentasyonu iyileştirmek.
-- İlk elemede yakın kalan adaylar için `100×60` yerine daha yüksek çözünürlükte ikinci bir karşılaştırma yapmak.
-
+- **Yüksek çözünürlüklü ikinci aşama karşılaştırma:** İlk elemede birbirine yakın kalan ilk 3–5 aday için `100×60` yerine daha yüksek çözünürlükte, bulanıklaştırma olmadan ve özellikle merkez/arma bölgesine odaklanan bir ikinci skorlama eklemek.
+- **Açık ve koyu mavi ayrımı:** HSV renk imzasında `85–135` aralığındaki tüm maviler tek sınıfta toplanıyor; açık mavi ve koyu maviyi ayırmak benzer şeritli bayraklardaki (ör. Hollanda / Lüksemburg) karışmayı azaltabilir.
+- **Yapısal özellikler ve bulut/gökyüzü koruması:** Renkleri aynı bayraklarda arma, haç ve yıldız kenar yoğunluğu (`Canny` / `Sobel`) kullanmak; çoklu sahnede `TM_CCORR_NORMED` yanına ortalama çıkaran bir benzerlik ölçüsü (`TM_CCOEFF_NORMED`) ekleyerek büyük bulutlu parçaların yüksek skor almasını engellemek.
+- **`180°` yönü için küçük eşitlik bozucu:** Simetrik bayraklarda gereksiz `(180° döndürülmüş)` etiketini azaltmak için `aynalı` yönlere verilen eşitlik bozucu payın çok küçük bir benzerini `180°` yönüne de uygulamak.
+- **İleri aşama:** Filigranlı, direkli ve kalabalık sokak sahnelerinde `GrabCut` yerine nesne algılama/segmentasyon tabanlı bir model kullanmak ve gerçek zamanlı kamera desteği eklemek.
