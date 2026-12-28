@@ -1,5 +1,5 @@
 from src.veritabani import veritabani_yukle
-from src.arayuz import goster, baslat
+from src.arayuz import baslat
 
 if __name__ == "__main__":
     db = veritabani_yukle()

@@ -232,19 +232,18 @@ def goster(dosya_adi, db, debug=False):
     tam_sira = tani(sahne, db)
     tam_skor = tam_sira[0][0]
     bayraklar = coklu_tani(sahne, db, debug=debug)
+    ort_coklu = sum(b[0][0][0] for b in bayraklar) / len(bayraklar) if bayraklar else 0.0
 
     if debug:
-        ort = sum(b[0][0][0] for b in bayraklar) / len(bayraklar) if bayraklar else 0.0
-        print(f"Tam resim: {kodlar[tam_sira[0][1]]} skor={tam_skor:.3f} | Çoklu adet={len(bayraklar)} ort={ort:.3f}")
+        print(f"Tam resim: {kodlar[tam_sira[0][1]]} skor={tam_skor:.3f} | Çoklu adet={len(bayraklar)} ort={ort_coklu:.3f}")
 
     if len(bayraklar) >= 2:
-        ort_coklu = sum(b[0][0][0] for b in bayraklar) / len(bayraklar)
         # Tüm resim zaten yüksek skorla tek bir bayrağa uyuyorsa iç parçalarına bölme
         if not (tam_skor >= 0.75 and tam_skor > ort_coklu):
             coklu_goster(sahne, bayraklar, db)
             return sahne
 
-    sira, maske, (x, y, w, h) = tani_sahne(sahne, db, debug=debug)
+    sira, maske, (x, y, w, h) = tani_sahne(sahne, db, debug=debug, tam_sira=tam_sira)
     adaylar = adaylari_sec(sira)
     guvenilir = sira[0][0] >= TEKLI_GUVEN_ESIK
 

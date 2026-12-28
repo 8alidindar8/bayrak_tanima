@@ -1,9 +1,7 @@
 from itertools import combinations
 import cv2
 import numpy as np
-import matplotlib.pyplot as plt
 from src.config import HEDEF_BOYUT, YONLER, ADAY_SAYISI_K, COKLU_ESIK
-from src.ulkeler import ulkeler
 from src.ozellikler import (
     duzelt, egik_duzelt, yonler, bolge_imzasi, baskin_renk,
     koseleri_sirala, perspektif_kes,
@@ -19,12 +17,6 @@ def _hazirla_duz(kirp, kirp_maske=None):
     if egik_duz is not None:
         return egik_duz
     return cv2.resize(duzelt(kirp, kirp_maske), HEDEF_BOYUT)
-
-
-def _boyutla(img, hedef_sekil):
-    """Görüntüyü hedef (yükseklik, genişlik) boyutuna getirir."""
-    h, w = hedef_sekil[:2]
-    return img if img.shape[:2] == (h, w) else cv2.resize(img, (w, h))
 
 
 def _izinli_yonler(oran):
@@ -83,7 +75,9 @@ def _renk_haritasi(yon_resimleri, db, izinli):
 
 def ortusme_skoru(foto, referans, kayma=6):
     """Referansı foto üzerinde kaydırarak gölgeye dayanıklı renkli örtüşmeyi (0..1) döndürür."""
-    foto = _boyutla(foto, referans.shape)
+    h, w = referans.shape[:2]
+    if foto.shape[:2] != (h, w):
+        foto = cv2.resize(foto, (w, h))
     if np.linalg.norm(foto) < 1.0 or np.linalg.norm(referans) < 1.0:
         return 0.0, (0, 0)
     foto_b = cv2.GaussianBlur(foto, (3, 3), 0)
@@ -132,67 +126,6 @@ def tani(kirp, db, kirp_maske=None, K=ADAY_SAYISI_K, kayma=6, oran=None):
         sonuclar.append((skor, int(i), en_iyi_yon))
     sonuclar.sort(reverse=True)
     return sonuclar
-
-
-def tahminleri_kiyasla(duz, db, aday_kodlar=None, n=10, havuz=None, kayma=6, oran=None):
-    """Aday havuzunu %50 renk + %50 örtüşme ile puanlar ve en iyi n adayı 2x5 çizer."""
-    izinli = _izinli_yonler(oran)
-    duz = cv2.resize(duz, HEDEF_BOYUT)
-    yon = yonler(duz)
-    renk_harita = _renk_haritasi(yon, db, izinli)
-
-    if aday_kodlar:
-        indeksler = [db["kodlar"].index(k.upper()) for k in aday_kodlar if k.upper() in db["kodlar"]]
-    elif havuz is None:
-        indeksler = list(range(len(db["kodlar"])))
-    else:
-        en_iyi_renk = np.max(np.vstack(list(renk_harita.values())), axis=0)
-        indeksler = [int(i) for i in np.argsort(-en_iyi_renk)[:havuz]]
-
-    sonuclar = []
-    for i in indeksler:
-        s, y, kay, r_s, o_s = _en_iyi_eslesme(yon, db["resimler"][i], renk_harita, i, kayma=kayma)
-        sonuclar.append((s, i, y, kay, r_s, o_s))
-    sonuclar.sort(reverse=True)
-
-    if not sonuclar:
-        print("Geçerli tahmin bulunamadı.")
-        return []
-
-    gosterilecek = sonuclar[:n]
-    print(f"--- Kıyaslama ({len(sonuclar)} aday, ilk {len(gosterilecek)}) ---")
-    sutun = min(5, len(gosterilecek))
-    satir = int(np.ceil(len(gosterilecek) / sutun))
-
-    fig = plt.figure("Tahmin kıyaslama", figsize=(3.2 * sutun, 2.5 * satir))
-    fig.clear()
-    fig.set_size_inches(3.2 * sutun, 2.5 * satir)
-    eksenler = np.atleast_1d(fig.subplots(satir, sutun)).ravel()
-
-    for idx, (s, i, y, (dx, dy), r_s, o_s) in enumerate(gosterilecek):
-        kod = db["kodlar"][i]
-        ad = ulkeler.get(kod, kod)
-        yon_ad = "" if y == 0 else f" ({YONLER[y]})"
-        print(f"  {idx + 1:2d}. {ad}{yon_ad}: %{s * 100:.1f} (renk={r_s * 100:.1f}%, ort={o_s * 100:.1f}%)")
-
-        ref = db["resimler"][i]
-        h, w = ref.shape[:2]
-        r_boy = _boyutla(yon[y], ref.shape)
-        buyuk = cv2.copyMakeBorder(r_boy, kayma, kayma, kayma, kayma, cv2.BORDER_REPLICATE)
-        eslesen = buyuk[kayma + dy:kayma + dy + h, kayma + dx:kayma + dx + w]
-        bindirilmis = cv2.addWeighted(eslesen, 0.5, ref, 0.5, 0)
-
-        ax = eksenler[idx]
-        ax.imshow(cv2.cvtColor(bindirilmis, cv2.COLOR_BGR2RGB))
-        ax.set_title(f"{idx + 1}. {ad}\n%{s * 100:.1f}{yon_ad}", fontsize=9)
-        ax.axis("off")
-
-    for ax in eksenler[len(gosterilecek):]:
-        ax.axis("off")
-    fig.suptitle("Üst üste bindirilmiş tahmin kıyaslaması (%50 saydam)")
-    fig.subplots_adjust(left=0.02, right=0.98, top=0.84, bottom=0.02, hspace=0.48, wspace=0.12)
-    fig.canvas.draw_idle()
-    return [(s, i, y) for s, i, y, _, _, _ in sonuclar]
 
 
 def _etrafi_beyaz_mi(sahne, kutu, kalinlik=8, esik=0.70):
@@ -244,10 +177,10 @@ def beyaz_kenarli_adaylar(sahne, kutu, digerleri):
     return temiz
 
 
-def tani_sahne(sahne, db, tam_bonus=0.0, debug=False):
+def tani_sahne(sahne, db, tam_bonus=0.0, debug=False, tam_sira = None):
     """Tekli sahnede tüm görseli, GrabCut kesimlerini ve arka plan ayrımını yarıştırır."""
     h, w = sahne.shape[:2]
-    tam = tani(sahne, db)
+    tam = tani(sahne, db) if tam_sira is None else tam_sira
     adaylar = [("tam", tam[0][0] + tam_bonus, tam, np.full((h, w), 255, np.uint8), (0, 0, w, h))]
 
     for kenar in (0.20, 0.05):
@@ -367,10 +300,15 @@ def coklu_tani(sahne, db, esik=COKLU_ESIK, debug=False):
         kullanilan |= ids
         bulunan.append((sira, kutu, maske))
 
+    # Dev bir bayrağın yanında kalan küçücük bulut/leke parçalarını ele
+    if len(bulunan) >= 2:
+        en_buyuk = max(cv2.countNonZero(b[2]) for b in bulunan)
+        bulunan = [b for b in bulunan if cv2.countNonZero(b[2]) >= 0.15 * en_buyuk]
+
     return sorted(bulunan, key=lambda b: b[1][0])
 
 
-def elle_dortgen_tani(sahne, koseler, db, debug=False, kiyasla=False):
+def elle_dortgen_tani(sahne, koseler, db, debug=False):
     """4 köşesi elle oturtulan dörtgeni düzleştirip tüm bayraklarla tanır."""
     h, w = sahne.shape[:2]
     pts = koseleri_sirala(koseler)
@@ -383,8 +321,6 @@ def elle_dortgen_tani(sahne, koseler, db, debug=False, kiyasla=False):
     duz = perspektif_kes(sahne, pts)
     if debug:
         print(f"Elle en/boy={oran:.2f} -> izinli yönler: {_izinli_yonler(oran)}")
-    if kiyasla:
-        sira = tahminleri_kiyasla(duz, db, n=10, havuz=None, oran=oran)
     else:
         sira = tani(duz, db, K=len(db["kodlar"]), oran=oran)
     return sira, (x, y, bw, bh), maske
