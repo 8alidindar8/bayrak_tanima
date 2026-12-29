@@ -17,20 +17,6 @@ def duzelt(img, maske=None):
         return cv2.resize(np.hstack(sutunlar), HEDEF_BOYUT)
     return cv2.resize(img, HEDEF_BOYUT)
 
-def _dort_kose_bul(kontur):
-    """Konturdan 4 köşeli bir dış dörtgen çıkarabiliyorsa döndürür, yoksa None."""
-    zarf = cv2.convexHull(kontur)
-    cevre = cv2.arcLength(zarf, True)
-    alan = cv2.contourArea(zarf)
-    if cevre <= 0 or alan <= 0:
-        return None
-    for oran in (0.02, 0.03, 0.04, 0.06, 0.08):
-        yaklasik = cv2.approxPolyDP(zarf, oran * cevre, True)
-        if len(yaklasik) == 4 and cv2.isContourConvex(yaklasik):
-            if cv2.contourArea(yaklasik) / alan >= 0.80:
-                return yaklasik.reshape(4, 2).astype(np.float32)
-    return None
-
 
 def egik_duzelt(img, maske):
     """Eğik/paralelkenar duran bayrağı 4 köşesinden (bulunamazsa kutusundan) düzleştirir."""
@@ -77,6 +63,29 @@ def egik_duzelt(img, maske):
     duz_maske = cv2.warpPerspective(maske, M, HEDEF_BOYUT, borderValue=0)
     return duzelt(duz_img, duz_maske)
 
+def _dort_kose_bul(kontur):
+    """Konturdan 4 köşeli bir dış dörtgen çıkarabiliyorsa döndürür, yoksa None."""
+    zarf = cv2.convexHull(kontur)
+    cevre = cv2.arcLength(zarf, True)
+    alan = cv2.contourArea(zarf)
+    if cevre <= 0 or alan <= 0:
+        return None
+    for oran in (0.02, 0.03, 0.04, 0.06, 0.08):
+        yaklasik = cv2.approxPolyDP(zarf, oran * cevre, True)
+        if len(yaklasik) == 4 and cv2.isContourConvex(yaklasik):
+            if cv2.contourArea(yaklasik) / alan >= 0.80:
+                return yaklasik.reshape(4, 2).astype(np.float32)
+    return None
+
+
+def perspektif_kes(sahne, koseler):
+    """4 köşeli (yamuk/eğik) seçimi dik 100x60 dikdörtgene düzleştirir."""
+    pts = koseleri_sirala(koseler)
+    tw, th = HEDEF_BOYUT
+    hedef = np.array([[0, 0], [tw - 1, 0], [tw - 1, th - 1], [0, th - 1]], dtype=np.float32)
+    M = cv2.getPerspectiveTransform(pts, hedef)
+    return cv2.warpPerspective(sahne, M, HEDEF_BOYUT, borderMode=cv2.BORDER_REPLICATE)
+
 def renk_imzasi(img):
     """HSV tabanlı 8 sınıflı doğrusal renk oranları (toplamı 1.0)."""
     H, S, V = cv2.split(cv2.cvtColor(img, cv2.COLOR_BGR2HSV))
@@ -112,17 +121,6 @@ def baskin_renk(img):
     return float(renk_imzasi(cv2.resize(img, HEDEF_BOYUT)).max())
 
 
-def yonler(img):
-    """Resmin 8 duruşunu üretir (4 döndürme x aynalı/aynasız)."""
-    sonuc = []
-    for ayna in (False, True):
-        t = cv2.flip(img, 1) if ayna else img
-        for d in DONDUR:
-            sonuc.append(t if d is None else cv2.resize(cv2.rotate(t, d), HEDEF_BOYUT))
-    return sonuc
-
-
-
 def koseleri_sirala(koseler):
     """4 köşeyi saat yönünde [sol-üst, sağ-üst, sağ-alt, sol-alt] sırasına koyar."""
     pts = np.array(koseler, dtype=np.float32)
@@ -133,10 +131,11 @@ def koseleri_sirala(koseler):
     return np.roll(pts, -bas, axis=0)
 
 
-def perspektif_kes(sahne, koseler):
-    """4 köşeli (yamuk/eğik) seçimi dik 100x60 dikdörtgene düzleştirir."""
-    pts = koseleri_sirala(koseler)
-    tw, th = HEDEF_BOYUT
-    hedef = np.array([[0, 0], [tw - 1, 0], [tw - 1, th - 1], [0, th - 1]], dtype=np.float32)
-    M = cv2.getPerspectiveTransform(pts, hedef)
-    return cv2.warpPerspective(sahne, M, HEDEF_BOYUT, borderMode=cv2.BORDER_REPLICATE)
+def yonler(img):
+    """Resmin 8 duruşunu üretir (4 döndürme x aynalı/aynasız)."""
+    sonuc = []
+    for ayna in (False, True):
+        t = cv2.flip(img, 1) if ayna else img
+        for d in DONDUR:
+            sonuc.append(t if d is None else cv2.resize(cv2.rotate(t, d), HEDEF_BOYUT))
+    return sonuc

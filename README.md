@@ -1,6 +1,6 @@
 # Ülke Bayrağı Tanıma Sistemi (OpenCV)
 
-Yapay zekâ modeli veya eğitim süreci gerektirmeden klasik görüntü işleme yöntemleriyle (GrabCut bölütleme, HSV renk imzası ve şablon eşleştirme) çalışan, çevrimdışı bir ülke bayrağı tanıma uygulaması. 197 ülke bayrağından oluşan referans veritabanıyla düz, dalgalı, döndürülmüş ve çoklu bayrak görsellerini tanıyıp terminal çıktısında ilgili bayrak emojisini üretir; karmaşık arka planlı sahnelerde ise **Elle seç** aracıyla 4 köşeli kullanıcı destekli doğrulama sağlar.
+Yapay zekâ modeli veya eğitim süreci gerektirmeden klasik görüntü işleme yöntemleriyle (GrabCut bölütleme, HSV renk imzası ve şablon eşleştirme) çalışan, çevrimdışı bir ülke bayrağı tanıma uygulaması. 197 ülke bayrağından oluşan referans veritabanıyla düz, dalgalı, döndürülmüş ve çoklu bayrak görsellerini tanır; eşleşen bayrakları arayüzde **dalgalı emoji stiliyle** önizler, tıklayarak seçme ve **panoya gerçek Unicode bayrak emojisi kopyalama** desteği sunar. Karmaşık arka planlı sahnelerde ise **Elle seç** aracıyla 4 köşeli kullanıcı destekli doğrulama sağlar.
 
 # Özellikler
 
@@ -10,7 +10,17 @@ Yapay zekâ modeli veya eğitim süreci gerektirmeden klasik görüntü işleme 
 - **Yakın aday gösterimi:** Renk ve şerit düzeni birbirine çok benzeyen bayraklarda (ör. Romanya/Çad, Monako/Endonezya/Polonya, Nikaragua/Honduras/El Salvador) ilk 3 olası adayı skorlarıyla birlikte listeler.
 - **Elle Seç (4 köşeli manuel seçim):** Otomatik maskelemenin bulut, direk, deniz veya uzak perspektif yüzünden zorlandığı sahnelerde bayrağın 4 köşesini sürükleyerek yeniden tanıma yapar.
 
+## Özellikler
 
+- **Çevrimdışı ve hafif:** Derin öğrenme modeli veya internet bağlantısı gerektirmez; OpenCV, NumPy, Matplotlib ve Pillow ile çalışır.
+- **Tekli ve çoklu tanıma:** Bir fotoğraftaki tek bayrağı ya da birden fazla bayrağı otomatik olarak bulup etiketler.
+- **Dalgalı bayrak önizleme (`dalgalandir_emoji`):** Dışarıdan hazır emoji görseli indirmeden, referans PNG bayraklarını `cv2.remap`, sinüs dalgası ve ışık/gölge efektiyle üç boyutlu dalgalı görünüme dönüştürür.
+- **Tıklayarak seçme ve panoya kopyalama:**
+  - Hem tekli hem çoklu sonuç ekranında aday bayrakların üzerine tıklayarak doğru bayrağı (**yeşil çerçeveyle**) seçebilirsiniz.
+  - **Kopyala** (tekli mod) veya **Tümünü Kopyala** (çoklu mod) düğmesiyle seçili bayrakların Unicode emojilerini (`🇹🇷`, `🇺🇸 🇷🇺` vb.) doğrudan panoya kopyalayıp yapıştırabilirsiniz.
+- **Yön dayanıklılığı:** Düz, 90°/180°/270° döndürülmüş ve aynalı bayrakları eşleştirir.
+- **Yakın aday gösterimi:** Renk ve şerit düzeni birbirine çok benzeyen bayraklarda (ör. Romanya/Çad, Monako/Endonezya/Polonya, Nikaragua/Honduras/El Salvador) ilk 3 olası adayı skorlarıyla birlikte listeler.
+- **Elle Seç (4 köşeli manuel seçim):** Otomatik maskelemenin bulut, direk, deniz veya uzak perspektif yüzünden zorlandığı sahnelerde bayrağın 4 köşesini sürükleyerek yeniden tanıma yapar.
 
 # Proje Mimarisi ve Klasör Yapısı
 
@@ -49,7 +59,7 @@ bayrak_tanima/
    - Bayrağın tamamı, 3 yatay, 3 dikey ve 4 kadran bölgesinden (**11 bölge × 8 HSV renk sınıfı = 88 değer**) renk imzası çıkarılır.
    - En/boy oranına göre uygun yönler taranır ve doğrusal renk kesişimiyle en iyi `30` aday seçilir.
    - Bu ilk `30` aday, **%50 renk kesişimi + %50 örtüşme skoru** (`cv2.matchTemplate`, `TM_CCORR_NORMED`, `±6 px` kayma toleransı) ile yeniden sıralanır; eşitlik durumunda aynalı yönlere küçük bir pay (`0.015`) uygulanır.
-5. **Çıktı (`src/arayuz.py`):** Eşleşen ülke kodu `src/ulkeler.py` üzerinden Türkçe ada dönüştürülür, `emoji()` ile Unicode bayrak emojisi üretilir ve sonuçlar hem terminalde hem Matplotlib penceresinde gösterilir.
+5. **Arayüz, dalgalı önizleme ve emoji kopyalama (`src/arayuz.py`):** Eşleşen ülke kodu `src/ulkeler.py` üzerinden Türkçe ada dönüştürülür, `emoji()` ile Unicode bayrak emojisi üretilir ve sonuçlar hem terminalde hem Matplotlib penceresinde gösterilir.Sağdaki sonuç görselleri dalgalandir_emoji() fonksiyonuyla cv2.remap ve sinüs dalgası kullanılarak şeffaf arka planlı (RGBA) dalgalı bayraklara çevrilir.Kullanıcı, aday bayraklara tıklayarak yeşil çerçeveli seçimi değiştirebilir; Kopyala / Tümünü Kopyala düğmesi ile kopyalayabilir.
 
 ## Kurulum
 
@@ -75,6 +85,7 @@ python main.py
 ```
 
 - **Görsel seçme:** Açılışta dosya seçme penceresi gelir (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`). Sonuç ekranındaki **Resim seç** düğmesiyle programı kapatmadan başka görselleri test edebilirsiniz. Pencereyi **X** ile kapattığınızda program sonlanır.
+- **Bayrak seçme ve emoji kopyalama:** Birden fazla aday gösterildiğinde varsayılan olarak ilk sıradaki bayrak yeşil çerçeveyle seçili gelir. Doğru bayrak başka bir sıradaysa üzerine tıklayarak seçimi değiştirebilirsiniz.Tekli ekranda Kopyala, çoklu ekranda Tümünü Kopyala düğmesine bastığınızda seçili bayrakların gerçek Unicode emojileri panoya kopyalanır.
 - **Elle seçim:** Otomatik tespitin yetersiz kaldığı veya perspektif/eğik duran sahnelerde **Elle seç** düğmesine basın. Ekranda beliren dörtgenin 4 sarı köşesini ayrı ayrı bayrağın köşelerine sürükleyin. Birden fazla bayrak varsa her seçimden sonra **Ekle**'ye basın, bitince **Tanı**'ya tıklayın.
 - **Sabit görselle açma:** İsterseniz `main.py` içindeki `baslat(db)` satırını aşağıdaki gibi değiştirerek programı doğrudan belirli bir görselle açabilir veya terminalde aday skorlarını görmek için `debug=True` verebilirsiniz:
   ```python
@@ -105,7 +116,7 @@ python main.py
 Otomatik maskelemenin karmaşık arka plan, bulut veya uzak bayraklar yüzünden zorlandığı durumlarda **Elle Seç** aracı devreye girer:
 1. **Otomatik deneme (Başarısız / Eksik):** Sahnedeki bayrak yanlış kutulanır veya eksik kalır (ör. bulutun maskeye yapıştığı tekli dalgalı sahneler ya da deniz/dağ arka planlı çoklu sahneler).
 
-![Otomatik deneme sonucu](ekran/ellesec1.png)
+![Otomatik deneme sonucu](ekran/basarisiz.png)
 
 2. **Manuel seçim (`Elle seç`):** Sarı 4 köşe bayrağın gerçek sınırlarına sürüklenir; birden fazla bayrak varsa her biri için **Ekle** düğmesine basılır.
 
@@ -120,6 +131,8 @@ Otomatik maskelemenin karmaşık arka plan, bulut veya uzak bayraklar yüzünden
 
 Hazırlanan düz, dalgalı ve ters döndürülmüş bayrak görselleriyle yapılan denemelerde düz bayraklar ilk sırada doğru eşleşmiş; dalgalı sahnelerde ise doğru ülke genel olarak ilk sırada veya yakın adaylar arasında listelenmiştir. Çoklu sahnelerde küçük arka plan parçaları göreli alan filtresiyle elenir.
 
+- Windows terminal font kısıtlaması: emoji() fonksiyonu gerçek Unicode bayrak karakterini (🇹🇷) üretir ve Kopyala düğmesi panoya bu karakteri temiz biçimde aktarır. Ancak Windows'un varsayılan terminal fontları bayrak emojilerini renkli çizmek yerine TR harfleri olarak gösterebilir; WhatsApp Web, Discord veya mobil cihazlara yapıştırıldığında gerçek bayrak emojisi olarak görünür.
+- Platform notu: Panoya kopyalama işlevi Windows'ta encoding sorunlarını önlemek için PowerShell Set-Clipboard kullanır.
 - Karmaşık arka planlar, yoğun gölge, filigranlar, bayrak direkleri veya arka plana yakın renkler (ör. beyaz bayrak ve bulutlu gökyüzü) `GrabCut` maskesini etkileyebilir. Çoklu sahnede küçük bulut veya leke artıkları göreli alan filtresiyle (`%15`) elenir; yine de doğru bölütlenemeyen sahnelerde 4 köşeli **Elle seç** / **Ekle** / **Tanı** aracı kullanılabilir.
 - Renk dağılımı ve şerit dizilimi çok benzer bayraklarda (ör. Çad / Romanya, Monako / Polonya / Endonezya, Rusya / Slovenya / Slovakya, Hollanda / Lüksemburg / Paraguay) `ADAY_FARK_ESIK = 0.05` kuralı gereği yakın adayların birlikte listelenmesi beklenen davranıştır.
 - Dalgalı veya arka yüzünden çekilmiş bayraklarda eşleşmenin `aynalı` görünmesi normaldir. `180°` dönme simetrisine sahip bayraklarda (ör. İngiltere, Kuzey Makedonya, Tayland) küçük piksel ve bölme farkları nedeniyle `(180° döndürülmüş)` etiketi çıkabilir.
@@ -132,3 +145,4 @@ Hazırlanan düz, dalgalı ve ters döndürülmüş bayrak görselleriyle yapıl
 - **Yapısal özellikler ve bulut/gökyüzü koruması:** Renkleri aynı bayraklarda arma, haç ve yıldız kenar yoğunluğu (`Canny` / `Sobel`) kullanmak; çoklu sahnede `TM_CCORR_NORMED` yanına ortalama çıkaran bir benzerlik ölçüsü (`TM_CCOEFF_NORMED`) ekleyerek büyük bulutlu parçaların yüksek skor almasını engellemek.
 - **`180°` yönü için küçük eşitlik bozucu:** Simetrik bayraklarda gereksiz `(180° döndürülmüş)` etiketini azaltmak için `aynalı` yönlere verilen eşitlik bozucu payın çok küçük bir benzerini `180°` yönüne de uygulamak.
 - **İleri aşama:** Filigranlı, direkli ve kalabalık sokak sahnelerinde `GrabCut` yerine nesne algılama/segmentasyon tabanlı bir model kullanmak ve gerçek zamanlı kamera desteği eklemek.
+- **Çoklu platform pano desteği:** Set-Clipboard yanında macOS (pbcopy) ve Linux (xclip/xsel) için otomatik platform seçimi eklemek.

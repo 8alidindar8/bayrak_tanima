@@ -1,6 +1,7 @@
 import os
 import tkinter as tk
 from tkinter import filedialog
+import subprocess
 import cv2
 import numpy as np
 import matplotlib.pyplot as plt
@@ -8,13 +9,58 @@ from matplotlib.widgets import Button
 from src.config import PROJE_KOK, YONLER, RENKLER, TEKLI_GUVEN_ESIK, ADAY_FARK_ESIK
 from src.ulkeler import ulkeler
 from src.veritabani import sahne_oku
-from src.tanima import tani ,tani_sahne, coklu_tani, elle_dortgen_tani
+from src.tanima import tani, tani_sahne, coklu_tani, elle_dortgen_tani
 
 BEKLEYEN = {}
 
 
 def emoji(kod):
     return "".join(chr(0x1F1E6 + ord(c) - 65) for c in kod) if len(kod) == 2 and kod.isalpha() else "🏳️"
+
+
+def panoya_kopyala(kodlar_veya_kod):
+    if isinstance(kodlar_veya_kod, str):
+        em = emoji(kodlar_veya_kod)
+    else:
+        em = " ".join(emoji(k) for k in kodlar_veya_kod)
+
+    subprocess.run(
+        ["powershell", "-NoProfile", "-Command", "Set-Clipboard", "-Value", em],
+        check=False,
+    )
+
+
+def dalgalandir_emoji(img_bgr, boyut=(140, 100), genlik=8, dalga_sayisi=1.0):
+    """Düz bayrak PNG'sini sinüs dalgasıyla emoji gibi dalgalı RGBA (şeffaf) görsele çevirir."""
+    w, h = boyut
+    img = cv2.resize(img_bgr, (w, h), interpolation=cv2.INTER_AREA)
+
+    # Üstte ve altta dalga için boşluk bırak (kesilmesin)
+    pad = genlik + 4
+    tuval = np.zeros((h + 2 * pad, w, 3), dtype=np.uint8)
+    alfa = np.zeros((h + 2 * pad, w), dtype=np.uint8)
+    tuval[pad:pad + h, :] = img
+    alfa[pad:pad + h, :] = 255
+
+    th, tw = tuval.shape[:2]
+    xx, yy = np.meshgrid(np.arange(tw, dtype=np.float32), np.arange(th, dtype=np.float32))
+
+    # Soldan sağa yumuşak sinüs dalgası
+    ofset = genlik * np.sin(2 * np.pi * dalga_sayisi * xx / tw)
+    map_x = xx
+    map_y = yy - ofset
+
+    dalga_bgr = cv2.remap(tuval, map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
+    dalga_alfa = cv2.remap(alfa, map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+
+    # Dalga tepelerine ve çukurlarına hafif ışık/gölge efekti (gerçekçi emoji görünümü)
+    egim = np.cos(2 * np.pi * dalga_sayisi * xx / tw)
+    isik = 1.0 + 0.14 * egim[:, :, None]
+    dalga_bgr = np.clip(dalga_bgr.astype(np.float32) * isik, 0, 255).astype(np.uint8)
+
+    # Matplotlib için RGBA (şeffaf arka planlı) RGB çıktısı
+    rgb = cv2.cvtColor(dalga_bgr, cv2.COLOR_BGR2RGB)
+    return np.dstack([rgb, dalga_alfa])
 
 
 def adaylari_sec(sira, fark_esik=ADAY_FARK_ESIK, guven_esik=TEKLI_GUVEN_ESIK):
@@ -41,7 +87,6 @@ def dosya_sec(baslangic_klasor=PROJE_KOK):
     )
     root.destroy()
     return yol
-
 
 
 class DortgenSecici:
@@ -115,8 +160,8 @@ class DortgenSecici:
         self.canvas.draw_idle()
 
 
-def elle_arac(fig, ax_img, img_w, img_h, elle_aktif=True, sahne=None, im_obj=None):
-    """Pencerenin altına 4 köşeli Elle seç / Ekle / Tanı ve Resim seç düğmelerini koyar."""
+def elle_arac(fig, ax_img, img_w, img_h, elle_aktif=True, sahne=None, im_obj=None, kopyala_kod=None):
+    """Pencerenin altına 4 köşeli Elle seç / Ekle / Tanı, Resim seç ve Kopyala düğmelerini koyar."""
     referanslar = []
 
     def yeni_resim(_):
@@ -177,6 +222,13 @@ def elle_arac(fig, ax_img, img_w, img_h, elle_aktif=True, sahne=None, im_obj=Non
     b_resim = Button(fig.add_axes([x_resim, 0.01, 0.12, 0.05]), "Resim seç")
     b_resim.on_clicked(yeni_resim)
     referanslar.append(b_resim)
+
+    if kopyala_kod:
+        yazi = "Kopyala" if isinstance(kopyala_kod, str) else "Tümünü Kopyala"
+        b_kopya = Button(fig.add_axes([x_resim + 0.13, 0.01, 0.14, 0.05]), yazi)
+        b_kopya.on_clicked(lambda _: panoya_kopyala(kopyala_kod))
+        referanslar.append(b_kopya)
+
     fig._elle = tuple(referanslar)  # referansları tut, yoksa düğmeler çalışmaz
 
 
@@ -208,20 +260,58 @@ def coklu_goster(sahne, bayraklar, db, dugme=True):
     a0.set_title("Bulunan bayraklar")
     a0.axis("off")
 
+    secilen_kodlar = {}   # {satir_no: secili_ulke_kodu}
+    eksen_bilgi = {}      # {ax: (satir_no, ulke_kodu)}
+    satir_eksenleri = {}  # {satir_no: [ax1, ax2, ...]}
+
     for r, adaylar in enumerate(tum_adaylar):
         for c, (s, i, yn) in enumerate(adaylar):
             a = fig.add_subplot(gs[r, 1 + c])
-            a.imshow(cv2.cvtColor(resimler[i], cv2.COLOR_BGR2RGB))
+            a.imshow(dalgalandir_emoji(resimler[i]))
             a.set_title(
                 ulkeler.get(kodlar[i], kodlar[i]) + ("" if yn == 0 else f"\n{YONLER[yn]}"),
                 fontsize=9,
             )
-            a.axis("off")
+            a.set_xticks([])
+            a.set_yticks([])
+
+            kod = kodlar[i]
+            eksen_bilgi[a] = (r, kod)
+            satir_eksenleri.setdefault(r, []).append(a)
+
+            if c == 0:
+                secilen_kodlar[r] = kod
+                for spine in a.spines.values():
+                    spine.set_edgecolor("lime")
+                    spine.set_linewidth(2)
+            else:
+                for spine in a.spines.values():
+                    spine.set_edgecolor("none")
+                    spine.set_linewidth(0)
+
+    def bayraga_tikla(event):
+        if event.inaxes not in eksen_bilgi:
+            return
+        satir, kod = eksen_bilgi[event.inaxes]
+        secilen_kodlar[satir] = kod
+        for ax_s in satir_eksenleri[satir]:
+            secili = ax_s == event.inaxes
+            for spine in ax_s.spines.values():
+                spine.set_edgecolor("lime" if secili else "none")
+                spine.set_linewidth(2 if secili else 0)
+        fig.canvas.draw_idle()
+
+    fig.canvas.mpl_connect("button_press_event", bayraga_tikla)
 
     plt.tight_layout()
     fig.subplots_adjust(bottom=0.09)
     h_s, w_s = sahne.shape[:2]
     elle_arac(fig, a0, w_s, h_s, elle_aktif=dugme, sahne=sahne, im_obj=im0)
+
+    b_kopya = Button(fig.add_axes([0.52, 0.01, 0.14, 0.05]), "Tümünü Kopyala")
+    b_kopya.on_clicked(lambda _: panoya_kopyala([secilen_kodlar[k] for k in sorted(secilen_kodlar)]))
+    fig._kopya = b_kopya
+
     plt.show()
 
 
@@ -260,17 +350,51 @@ def goster(dosya_adi, db, debug=False):
     fig, ax = plt.subplots(1, 2 + len(adaylar), figsize=(4 * (2 + len(adaylar)), 3.4))
     ax[0].imshow(maske, cmap="gray", vmin=0, vmax=255)
     ax[0].set_title("Maske")
+    ax[0].axis("off")
+
     im1 = ax[1].imshow(cv2.cvtColor(cikti, cv2.COLOR_BGR2RGB))
     ax[1].set_title("Bulunan bölge")
-    for a, (s, i, yn) in zip(ax[2:], adaylar):
-        a.imshow(cv2.cvtColor(resimler[i], cv2.COLOR_BGR2RGB))
+    ax[1].axis("off")
+
+    # Tıklayarak seçim için değişkenler
+    secilen = {"kod": kodlar[adaylar[0][1]]}
+    eksen_kod = {}
+    aday_eksenleri = list(ax[2:])
+
+    for c, (a, (s, i, yn)) in enumerate(zip(aday_eksenleri, adaylar)):
+        a.imshow(dalgalandir_emoji(resimler[i]))
         a.set_title(ulkeler.get(kodlar[i], kodlar[i]) + ("" if yn == 0 else f"\n{YONLER[yn]}"))
-    for a in ax:
-        a.axis("off")
+        a.set_xticks([])
+        a.set_yticks([])
+
+        kod = kodlar[i]
+        eksen_kod[a] = kod
+        for spine in a.spines.values():
+            spine.set_edgecolor("lime" if c == 0 else "none")
+            spine.set_linewidth(2 if c == 0 else 0)
+
+    def aday_tikla(event):
+        if event.inaxes not in eksen_kod:
+            return
+        secilen["kod"] = eksen_kod[event.inaxes]
+        for ax_s in aday_eksenleri:
+            secili = ax_s == event.inaxes
+            for spine in ax_s.spines.values():
+                spine.set_edgecolor("lime" if secili else "none")
+                spine.set_linewidth(2 if secili else 0)
+        fig.canvas.draw_idle()
+
+    fig.canvas.mpl_connect("button_press_event", aday_tikla)
+
     plt.tight_layout()
     fig.subplots_adjust(bottom=0.12)
     h_s, w_s = sahne.shape[:2]
     elle_arac(fig, ax[1], w_s, h_s, elle_aktif=True, sahne=sahne, im_obj=im1)
+
+    b_kopya = Button(fig.add_axes([0.49, 0.01, 0.12, 0.05]), "Kopyala")
+    b_kopya.on_clicked(lambda _: panoya_kopyala(secilen["kod"]))
+    fig._kopya = b_kopya
+
     plt.show()
     return sahne
 

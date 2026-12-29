@@ -321,6 +321,5 @@ def elle_dortgen_tani(sahne, koseler, db, debug=False):
     duz = perspektif_kes(sahne, pts)
     if debug:
         print(f"Elle en/boy={oran:.2f} -> izinli yönler: {_izinli_yonler(oran)}")
-    else:
-        sira = tani(duz, db, K=len(db["kodlar"]), oran=oran)
+    sira = tani(duz, db, K=len(db["kodlar"]), oran=oran)
     return sira, (x, y, bw, bh), maske
